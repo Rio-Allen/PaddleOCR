@@ -893,6 +893,7 @@ class PaddleOCRVLHandler(_LayoutParsingHandler):
             output_mode: OutputMode = "simple",
             file_type: Optional[str] = None,
             return_images: bool = True,
+            output_file: Optional[str] = None,
             *,
             ctx: Context,
         ) -> Union[str, List[Union[TextContent, ImageContent]]]:
@@ -908,14 +909,50 @@ class PaddleOCRVLHandler(_LayoutParsingHandler):
                     - "pdf": For PDF documents
                     - None: For unknown file types
                 return_images: Whether to return the images extracted from the document.
+                output_file: Optional file path to save the result. If provided, the full result will be saved to this file and only a brief summary will be returned (to save context). If not provided, the full result will be returned directly.
             """
-            return await self.process(
+            result = await self.process(
                 input_data,
                 output_mode,
                 ctx,
                 file_type,
                 format_kwargs={"return_images": return_images},
             )
+
+            # If output_file is provided, save result to file and return summary
+            if output_file:
+                try:
+                    # Convert result to string for saving
+                    if isinstance(result, str):
+                        content_to_save = result
+                    elif isinstance(result, list):
+                        # Extract text content from the list
+                        text_parts = []
+                        image_count = 0
+                        for item in result:
+                            if hasattr(item, 'type'):
+                                if item.type == 'text':
+                                    text_parts.append(item.text)
+                                elif item.type == 'image':
+                                    image_count += 1
+                                    text_parts.append(f"[Image {image_count}]")
+                        content_to_save = "\n".join(text_parts)
+                    else:
+                        content_to_save = str(result)
+
+                    # Write to file
+                    with open(output_file, 'w', encoding='utf-8') as f:
+                        f.write(content_to_save)
+
+                    # Calculate statistics
+                    line_count = content_to_save.count('\n') + 1
+                    char_count = len(content_to_save)
+
+                    return f"✅ OCR completed successfully!\n📄 Output saved to: {output_file}\n📊 Statistics: {line_count} lines, {char_count} characters"
+                except Exception as e:
+                    return f"❌ OCR completed but failed to save to file: {str(e)}\n\nOriginal result returned below:\n\n{result if isinstance(result, str) else '[Complex content - cannot display]'}"
+
+            return result
 
     def _create_local_engine(self) -> Any:
         return PaddleOCRVL(
